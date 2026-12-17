@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { Loader } from "lucide-react";
@@ -18,6 +18,7 @@ import {
 } from "@/lib/demoApi";
 import DemoThumbnails from "@/components/demo/DemoThumbnails";
 import DemoReviewOffer from "@/components/demo/DemoReviewOffer";
+import DemoLeadBar from "@/components/demo/DemoLeadBar";
 import { INVALID_EMAIL_ERROR, isValidEmail } from "@/lib/companyEmail";
 
 const PdfViewer = dynamic(() => import("@/components/file/PdfViewer"), {
@@ -118,6 +119,47 @@ export default function DemoSessionPage() {
       cancelled = true;
     };
   }, [sessionId, token, session?.fileId, session?.status, pdfUrl]);
+
+  // Funnel: which stage visitors leave at, and whether they saw a result.
+  const stageRef = useRef<"processing" | "result" | "failed" | "empty">("processing");
+  const resultTracked = useRef(false);
+  useEffect(() => {
+    if (!session) return;
+    const done = session.status === "completed";
+    stageRef.current =
+      session.status === "failed"
+        ? "failed"
+        : done && session.records.length === 0
+          ? "empty"
+          : done
+            ? "result"
+            : "processing";
+    if (done && session.records.length > 0 && !resultTracked.current) {
+      resultTracked.current = true;
+      trackDemoEvent("result_viewed", {
+        sessionId,
+        token,
+        detail: { quality: session.quality, filled_fields: session.filledFields },
+      });
+    }
+  }, [session, sessionId, token]);
+
+  useEffect(() => {
+    if (!sessionId || !token) return;
+    const openedAt = Date.now();
+    let sent = false;
+    const onLeave = () => {
+      if (sent) return;
+      sent = true;
+      trackDemoEvent("page_left", {
+        sessionId,
+        token,
+        detail: { stage: stageRef.current, seconds: Math.round((Date.now() - openedAt) / 1000) },
+      });
+    };
+    window.addEventListener("pagehide", onLeave);
+    return () => window.removeEventListener("pagehide", onLeave);
+  }, [sessionId, token]);
 
   useEffect(() => {
     const lock =
@@ -291,6 +333,21 @@ export default function DemoSessionPage() {
           <div className="h-1 w-full overflow-hidden rounded-full bg-neutral-100">
             <div className="h-full w-1/2 animate-pulse rounded-full bg-neutral-900" />
           </div>
+          {token && (
+            <div className="mt-4">
+              <DemoLeadBar
+                sessionId={sessionId}
+                token={token}
+                stage="processing"
+                volume={session.volume}
+                batchRequested={session.batchRequested}
+                correctionRequested={session.correctionRequested}
+                showCorrection={false}
+                defaultEmail={session.leadEmail || loadDemoEmail()}
+                onChange={() => void refresh()}
+              />
+            </div>
+          )}
           {session.classification && token && (
             <DemoThumbnails
               sessionId={sessionId}
@@ -311,6 +368,19 @@ export default function DemoSessionPage() {
             requestedEmail={session.reviewRequested ? session.leadEmail : null}
             onRequested={() => void refresh()}
           />
+          <div className="mt-3">
+            <DemoLeadBar
+              sessionId={sessionId}
+              token={token}
+              stage="result"
+              volume={session.volume}
+              batchRequested={session.batchRequested}
+              correctionRequested={session.correctionRequested}
+              showCorrection={false}
+              defaultEmail={session.leadEmail || loadDemoEmail()}
+              onChange={() => void refresh()}
+            />
+          </div>
         </div>
       )}
 
@@ -375,6 +445,23 @@ export default function DemoSessionPage() {
                 onRequested={() => void refresh()}
               />
             </div>
+          )}
+
+          {token && (
+            <DemoLeadBarSlot>
+              <DemoLeadBar
+                sessionId={sessionId}
+                token={token}
+                stage="result"
+                volume={session.volume}
+                batchRequested={session.batchRequested}
+                correctionRequested={session.correctionRequested}
+                // A thin result already shows the hand-run offer; one email ask at a time.
+                showCorrection={session.quality === "ok"}
+                defaultEmail={session.leadEmail || loadDemoEmail()}
+                onChange={() => void refresh()}
+              />
+            </DemoLeadBarSlot>
           )}
 
           <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2">
@@ -505,5 +592,14 @@ export default function DemoSessionPage() {
         </p>
       )}
     </main>
+  );
+}
+
+/** Hides its border when the bar inside renders nothing. */
+function DemoLeadBarSlot({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="shrink-0 border-b border-neutral-200 px-3 py-2 empty:hidden sm:px-4">
+      {children}
+    </div>
   );
 }
