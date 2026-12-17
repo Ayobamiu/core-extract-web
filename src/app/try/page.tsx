@@ -32,6 +32,10 @@ export default function TryLandingPage() {
   }, []);
 
   useEffect(() => {
+    trackDemoEvent("drop_zone_viewed");
+  }, []);
+
+  useEffect(() => {
     const remembered = loadDemoEmail();
     if (remembered) {
       setStoredEmail(remembered);

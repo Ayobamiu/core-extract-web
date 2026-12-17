@@ -90,6 +90,10 @@ export type DemoSession = {
   hasLeadEmail: boolean;
   leadEmail: string | null;
   reviewRequested: boolean;
+  /** One-click answer to "How many of these do you have?" */
+  volume: DemoVolume | null;
+  batchRequested: boolean;
+  correctionRequested: boolean;
   /** How much was extracted: drives the "we'll run it by hand" offer. */
   quality: "empty" | "thin" | "ok" | null;
   filledFields: number;
@@ -104,11 +108,19 @@ export class DemoApiError extends Error {
   }
 }
 
+export type DemoVolume = "few" | "hundreds" | "thousands";
+
 export type DemoClientEvent =
   | "email_gate_shown"
   | "download_modal_opened"
   | "download_modal_closed"
-  | "review_offer_shown";
+  | "review_offer_shown"
+  | "drop_zone_viewed"
+  | "volume_prompt_shown"
+  | "result_viewed"
+  | "batch_offer_shown"
+  | "correction_opened"
+  | "page_left";
 
 /** Funnel logging. Never throws, never blocks the UI. */
 export function trackDemoEvent(
@@ -230,12 +242,26 @@ export async function fetchDemoThumbnail(
   return URL.createObjectURL(blob);
 }
 
+export async function submitDemoVolume(sessionId: string, token: string, volume: DemoVolume) {
+  const res = await fetch(`${demoApiBase()}/demo/sessions/${sessionId}/volume`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ volume }),
+  });
+  const data = await parseJson(res);
+  if (!res.ok || !data.success) throw new Error(data.error || "Could not save");
+  return data as { success: true; volume: DemoVolume };
+}
+
+export type DemoLeadIntent = "download" | "quote" | "review" | "batch" | "correction";
+
 export async function submitDemoLead(
   sessionId: string,
   token: string,
   email: string,
-  intent: "download" | "quote" | "review" = "download",
+  intent: DemoLeadIntent = "download",
   reason?: string,
+  note?: string,
 ) {
   const res = await fetch(`${demoApiBase()}/demo/sessions/${sessionId}/lead`, {
     method: "POST",
@@ -243,7 +269,7 @@ export async function submitDemoLead(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, intent, reason }),
+    body: JSON.stringify({ email, intent, reason, note }),
   });
   const data = await parseJson(res);
   if (!res.ok || !data.success) {
@@ -259,6 +285,8 @@ export async function submitDemoLead(
     email: string;
     emailed: boolean;
     review?: boolean;
+    batch?: boolean;
+    correction?: boolean;
     devDownloadUrl?: string;
   };
 }
