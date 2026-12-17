@@ -187,6 +187,7 @@ export function isProseField(key: string, value: unknown): boolean {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function formatScalar(key: string, value: unknown): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -208,6 +209,10 @@ export function formatScalar(key: string, value: unknown): string {
           year: "numeric",
           month: "short",
           day: "numeric",
+          // `new Date("1985-12-28")` is midnight UTC; formatting it in the
+          // viewer's zone showed Dec 27 anywhere in the Americas. A
+          // date-only value has no zone, so read it back in UTC.
+          ...(DATE_ONLY.test(value) ? { timeZone: "UTC" } : {}),
         });
       }
     }
